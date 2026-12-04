@@ -8,6 +8,7 @@ import ru.mtuci.drivenext.data.remote.ProfileRemote
 import ru.mtuci.drivenext.domain.repository.CatalogRepository
 
 class CatalogRepositoryImpl(private val client: SupabaseClient, context: Context) : CatalogRepository {
+    private val app = context.applicationContext
     private val remote = CatalogRemote()
     private val photos = ProfileRemote(context.applicationContext)
     private val preferences = context.getSharedPreferences("drivenext_catalog", Context.MODE_PRIVATE)
@@ -28,5 +29,6 @@ class CatalogRepositoryImpl(private val client: SupabaseClient, context: Context
     }
     override suspend fun signOut() {
         auth.signOut()
+        ru.mtuci.drivenext.core.settings.BookingReminders.clear(app)
     }
 }

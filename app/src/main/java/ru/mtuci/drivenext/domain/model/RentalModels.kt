@@ -4,7 +4,7 @@ import java.time.Instant
 import java.time.Duration
 import java.util.UUID
 
-data class CarDetails(val car: Car, val address: String, val description: String, val insurance: Int, val deposit: Int)
+data class CarDetails(val car: Car, val address: String, val description: String, val insurance: Int, val deposit: Int, val year: Int? = null, val mileage: Int? = null, val photos: List<String> = emptyList())
 data class RentalDraft(val start: Instant, val end: Instant, val driver: String = "", val license: String = "", val requestId: String = UUID.randomUUID().toString())
 data class RentalPrice(val days: Long, val rent: Long, val insurance: Long, val deposit: Long) { val total get() = rent + insurance }
 data class Booking(val id: Long, val car: Car, val address: String, val start: Instant, val end: Instant, val driver: String, val license: String, val status: String, val rent: Long, val insurance: Long, val deposit: Long) {

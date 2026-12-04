@@ -21,11 +21,14 @@ import ru.mtuci.drivenext.data.repository.RentalRepositoryImpl
 import ru.mtuci.drivenext.domain.model.CarDetails
 import ru.mtuci.drivenext.domain.model.RentalDraft
 import ru.mtuci.drivenext.domain.model.Booking
+import ru.mtuci.drivenext.domain.model.OwnerDraft
+import ru.mtuci.drivenext.domain.usecase.OwnerUseCases
+import ru.mtuci.drivenext.data.repository.OwnerRepositoryImpl
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
-class CatalogViewModel(private val useCases: CatalogUseCases, private val rental: RentalUseCases? = null) : ViewModel() {
-    enum class Screen { HOME, SEARCH, SAVED, SETTINGS, PROFILE, DETAILS, RENT, BOOKINGS, BOOKING_DETAILS, SUCCESS, ADD_CAR }
+class CatalogViewModel(private val useCases: CatalogUseCases, private val rental: RentalUseCases? = null, private val ownerCases: OwnerUseCases? = null) : ViewModel() {
+    enum class Screen { HOME, SEARCH, SAVED, SETTINGS, PROFILE, DETAILS, RENT, BOOKINGS, BOOKING_DETAILS, SUCCESS, ADD_CAR, OWNER_ADDRESS, OWNER_DETAILS, OWNER_PHOTOS, OWNER_SUCCESS }
     data class Ui(
         val screen: Screen = Screen.HOME,
         val query: String = "",
@@ -41,7 +44,9 @@ class CatalogViewModel(private val useCases: CatalogUseCases, private val rental
         val favorite: Boolean = false,
         val rentalDraft: RentalDraft? = null,
         val bookings: List<Booking> = emptyList(),
-        val booking: Booking? = null
+        val booking: Booking? = null,
+        val ownerDraft: OwnerDraft = OwnerDraft(),
+        val pendingOwnerPhoto: String? = null
     )
     private val _ui = MutableStateFlow(Ui())
     val ui = _ui.asStateFlow()
@@ -60,15 +65,43 @@ class CatalogViewModel(private val useCases: CatalogUseCases, private val rental
             mutation = false
             val query = useCases.savedQuery()
             _ui.value = Ui(screen = if (query.isBlank()) Screen.HOME else Screen.SEARCH, query = query)
+            refreshReminders()
         }
         if (!mutation) retry()
     }
+    fun refreshReminders() { viewModelScope.launch { try { rental?.bookings() } catch (e: CancellationException) { throw e } catch (_: Exception) { /* Non-critical local reminders. */ } } }
     fun home() { if (!mutation) { useCases.saveQuery(""); show(Screen.HOME); loadCars("") } }
     fun saved() { if (!mutation) { show(Screen.SAVED); loadSaved() } }
     fun settings() { if (!mutation) { show(Screen.SETTINGS); loadProfile() } }
     fun profile() { if (!mutation) { show(Screen.PROFILE); loadProfile() } }
     fun bookings() { if (!mutation) { bookingsFromSuccess = _ui.value.screen == Screen.SUCCESS; show(Screen.BOOKINGS); loadBookings() } }
-    fun addCar() { if (!mutation) show(Screen.ADD_CAR) }
+    fun addCar() { if (!mutation) { show(Screen.ADD_CAR); _ui.value = _ui.value.copy(ownerDraft = OwnerDraft(), pendingOwnerPhoto = null) } }
+    fun ownerStart() { if (!mutation && _ui.value.screen == Screen.ADD_CAR) show(Screen.OWNER_ADDRESS) }
+    fun editOwner(transform: (OwnerDraft) -> OwnerDraft) {
+        if (!mutation && _ui.value.screen in listOf(Screen.OWNER_ADDRESS, Screen.OWNER_DETAILS, Screen.OWNER_PHOTOS)) {
+            val next = transform(_ui.value.ownerDraft)
+            if (next != _ui.value.ownerDraft) _ui.value = _ui.value.copy(ownerDraft = next)
+        }
+    }
+    fun ownerAddressNext() { if (!mutation && _ui.value.screen == Screen.OWNER_ADDRESS && _ui.value.ownerDraft.addressValid()) show(Screen.OWNER_DETAILS) }
+    fun ownerDetailsNext() {
+        val cases = ownerCases ?: return
+        val draft = _ui.value.ownerDraft
+        if (mutation || _ui.value.screen != Screen.OWNER_DETAILS || !draft.detailsValid()) return
+        loadRental(true, "Не удалось сохранить автомобиль. Попробуйте снова.") {
+            cases.save(draft); _ui.value = _ui.value.copy(screen = Screen.OWNER_PHOTOS)
+        }
+    }
+    fun ownerPhotos(values: List<String>) { if (_ui.value.screen == Screen.OWNER_PHOTOS) editOwner { it.addPhotos(values) } }
+    fun pendingOwnerPhoto(uri: String?) { _ui.value = _ui.value.copy(pendingOwnerPhoto = uri) }
+    fun ownerPublish() {
+        val cases = ownerCases ?: return
+        val draft = _ui.value.ownerDraft
+        if (mutation || _ui.value.screen != Screen.OWNER_PHOTOS || !draft.detailsValid() || !draft.photosValid()) return
+        loadRental(true, "Не удалось загрузить фотографии. Попробуйте снова.") {
+            cases.publish(draft); _ui.value = _ui.value.copy(screen = Screen.OWNER_SUCCESS, ownerDraft = OwnerDraft(), pendingOwnerPhoto = null)
+        }
+    }
     fun car(car: Car, rent: Boolean) {
         if (mutation) return
         returnScreen = _ui.value.screen
@@ -179,6 +212,10 @@ class CatalogViewModel(private val useCases: CatalogUseCases, private val rental
             Screen.HOME -> return false
             Screen.SEARCH, Screen.SETTINGS, Screen.SAVED -> home()
             Screen.PROFILE, Screen.ADD_CAR -> settings()
+            Screen.OWNER_ADDRESS -> show(Screen.ADD_CAR)
+            Screen.OWNER_DETAILS -> show(Screen.OWNER_ADDRESS)
+            Screen.OWNER_PHOTOS -> show(Screen.OWNER_DETAILS)
+            Screen.OWNER_SUCCESS -> home()
             Screen.BOOKINGS -> if (bookingsFromSuccess) home() else settings()
             Screen.BOOKING_DETAILS -> { show(Screen.BOOKINGS); loadBookings() }
             Screen.SUCCESS -> home()
@@ -227,8 +264,8 @@ class CatalogViewModel(private val useCases: CatalogUseCases, private val rental
         job = viewModelScope.launch {
             try {
                 val profile = useCases.profile()
-                _ui.value = _ui.value.copy(profile = profile)
-                val avatar = profile.avatarPath?.let { useCases.avatar(it) }
+                _ui.value = _ui.value.copy(profile = profile, avatar = null)
+                val avatar = profile.avatarPath?.let { path -> try { useCases.avatar(path) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
                 _ui.value = _ui.value.copy(profile = profile, avatar = avatar, busy = false)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { _ui.value = _ui.value.copy(busy = false, error = "Не удалось загрузить данные. Попробуйте снова.") }
@@ -271,7 +308,7 @@ class CatalogViewModel(private val useCases: CatalogUseCases, private val rental
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(CatalogViewModel::class.java))
-            return CatalogViewModel(CatalogUseCases(CatalogRepositoryImpl(SupabaseProvider.client, app)), RentalUseCases(RentalRepositoryImpl(SupabaseProvider.client, app))) as T
+            return CatalogViewModel(CatalogUseCases(CatalogRepositoryImpl(SupabaseProvider.client, app)), RentalUseCases(RentalRepositoryImpl(SupabaseProvider.client, app)), OwnerUseCases(OwnerRepositoryImpl(SupabaseProvider.client, app))) as T
         }
     }
 }

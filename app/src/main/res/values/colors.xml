@@ -18,4 +18,8 @@
     <color name="button_text">#FFFFFF</color>
     <color name="button_ripple">#26FFFFFF</color>
 
+    <color name="button_fill">#2A1246</color>
+    <color name="panel">#F5F0FB</color>
+    <color name="outline">#E4E7EC</color>
+    <color name="card_outline">#25212B</color>
 </resources>

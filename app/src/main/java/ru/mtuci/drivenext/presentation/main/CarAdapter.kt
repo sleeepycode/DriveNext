@@ -21,7 +21,7 @@ class CarAdapter(private val onDetails: (Car) -> Unit, private val onRent: (Car)
             carBrand.text = car.brand
             carPrice.text = "${car.dailyPrice} ₽ / день"
             carSpecs.text = "${car.transmission}  ·  ${car.fuel}"
-            carImage.setImageResource(image(car.imageKey))
+            CarPhotoLoader.show(carImage, car.imageKey)
             carImage.contentDescription = "${car.brand} ${car.model}"
             carDetails.setOnClickListener { onDetails(car) }
             carRent.setOnClickListener { onRent(car) }

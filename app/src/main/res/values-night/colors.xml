@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+<color name="primary">#D7BDF9</color><color name="primary_dark">#B79DE4</color><color name="background">#17131D</color>
+<color name="text_primary">#F6F1FB</color><color name="text_secondary">#E5DBF0</color><color name="text_muted">#C0B3CC</color>
+<color name="indicator_active">#D7BDF9</color><color name="indicator_inactive">#51465E</color><color name="button_fill">#694296</color>
+<color name="panel">#282031</color><color name="outline">#51465E</color><color name="card_outline">#766485</color>
+</resources>

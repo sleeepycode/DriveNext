@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
 
+        androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(ru.mtuci.drivenext.core.settings.AppSettings.theme(this))
         installSplashScreen()
 
         super.onCreate(savedInstanceState)
@@ -49,8 +50,8 @@ class MainActivity : AppCompatActivity() {
             window,
             binding.root
         ).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
+            isAppearanceLightStatusBars = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK != android.content.res.Configuration.UI_MODE_NIGHT_YES
+            isAppearanceLightNavigationBars = isAppearanceLightStatusBars
         }
 
         ViewCompat.setOnApplyWindowInsetsListener(

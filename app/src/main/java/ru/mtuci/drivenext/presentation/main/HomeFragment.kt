@@ -1,6 +1,11 @@
 package ru.mtuci.drivenext.presentation.main
 
 import android.app.AlertDialog
+import android.content.Intent
+import android.os.Build
+import androidx.appcompat.app.AppCompatDelegate
+import ru.mtuci.drivenext.core.settings.AppSettings
+import ru.mtuci.drivenext.core.settings.BookingReminders
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.View
@@ -24,7 +29,9 @@ import ru.mtuci.drivenext.databinding.FragmentHomeBinding
 import ru.mtuci.drivenext.databinding.FragmentCatalogBinding
 import ru.mtuci.drivenext.databinding.FragmentSettingsBinding
 import ru.mtuci.drivenext.databinding.FragmentProfileBinding
-import ru.mtuci.drivenext.databinding.FragmentCatalogDestinationBinding
+import androidx.core.content.FileProvider
+import android.net.Uri
+import java.io.File
 
 class HomeFragment : Fragment(R.layout.fragment_home) {
     private var binding: FragmentHomeBinding? = null
@@ -33,7 +40,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     private var catalog: FragmentCatalogBinding? = null
     private var settings: FragmentSettingsBinding? = null
     private var profile: FragmentProfileBinding? = null
-    private var destination: FragmentCatalogDestinationBinding? = null
+    private var ownerViews: OwnerViews? = null
     private var rentalViews: RentalViews? = null
     private var adapter: CarAdapter? = null
     private var updatingSearch = false
@@ -41,8 +48,44 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
     private var dialog: AlertDialog? = null
     private var renderedAvatar: ByteArray? = null
     private var displayedError: String? = null
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (isAdded) { AppSettings.setNotifications(requireContext(), allowed); if (allowed && ::vm.isInitialized) vm.refreshReminders() }
+    }
     private val gallery = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null && ::vm.isInitialized) vm.updateAvatar(uri.toString())
+    }
+    private val ownerSingleGallery = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && ::vm.isInitialized) vm.ownerPhotos(listOf(uri.toString()))
+    }
+    private val ownerGalleries = (2..5).associateWith { limit ->
+        registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(limit)) { uris ->
+            if (::vm.isInitialized) vm.ownerPhotos(uris.map { it.toString() })
+        }
+    }
+    private fun pickOwnerPhotos() {
+        val remaining = 5 - vm.ui.value.ownerDraft.photos.size
+        val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        if (remaining == 1) ownerSingleGallery.launch(request) else ownerGalleries[remaining]?.launch(request)
+    }
+    private val ownerCamera = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        if (::vm.isInitialized) {
+            val uri = vm.ui.value.pendingOwnerPhoto
+            vm.pendingOwnerPhoto(null)
+            if (success && uri != null) {
+                vm.ownerPhotos(listOf(uri))
+                if (vm.ui.value.ownerDraft.photos.size < 5 && isAdded && view != null && vm.ui.value.screen == CatalogViewModel.Screen.OWNER_PHOTOS)
+                    AlertDialog.Builder(requireContext()).setMessage("Сделать ещё фотографию?").setNegativeButton("Готово", null).setPositiveButton("Да") { _, _ -> takeOwnerPhoto() }.show()
+            }
+        }
+    }
+    private fun takeOwnerPhoto() {
+        if (vm.ui.value.ownerDraft.photos.size >= 5 || vm.ui.value.busy) return
+        try {
+            val folder = File(requireContext().cacheDir, "owner_photos").apply { mkdirs() }
+            val file = File.createTempFile("car_", ".jpg", folder)
+            val uri = FileProvider.getUriForFile(requireContext(), "${requireContext().packageName}.fileprovider", file)
+            vm.pendingOwnerPhoto(uri.toString()); ownerCamera.launch(uri)
+        } catch (_: Exception) { vm.pendingOwnerPhoto(null); AlertDialog.Builder(requireContext()).setMessage("Камера недоступна. Выберите фото из галереи.").setPositiveButton("ОК",null).show() }
     }
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -80,25 +123,25 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         if (previous != screen && !(list && previousList)) {
             rentalViews?.close(); rentalViews = null
             b.catalogContent.removeAllViews()
-            catalog = null; settings = null; profile = null; destination = null; adapter = null; renderedAvatar = null
+            catalog = null; settings = null; profile = null; ownerViews = null; adapter = null; renderedAvatar = null
             when (screen) {
                 CatalogViewModel.Screen.HOME, CatalogViewModel.Screen.SEARCH -> buildCatalog(b)
                 CatalogViewModel.Screen.SETTINGS -> buildSettings(b)
                 CatalogViewModel.Screen.PROFILE -> buildProfile(b)
-                CatalogViewModel.Screen.ADD_CAR -> buildDestination(b)
+                CatalogViewModel.Screen.ADD_CAR, CatalogViewModel.Screen.OWNER_ADDRESS, CatalogViewModel.Screen.OWNER_DETAILS, CatalogViewModel.Screen.OWNER_PHOTOS, CatalogViewModel.Screen.OWNER_SUCCESS -> ownerViews = OwnerViews(layoutInflater,b.catalogContent,vm,screen,{ pickOwnerPhotos() },{ takeOwnerPhoto() })
                 else -> rentalViews = RentalViews(layoutInflater, b.catalogContent, vm, screen)
             }
         }
         shown = screen
         updatingNav = true
         val tab = when (screen) {
-            CatalogViewModel.Screen.SETTINGS, CatalogViewModel.Screen.PROFILE, CatalogViewModel.Screen.BOOKINGS, CatalogViewModel.Screen.BOOKING_DETAILS, CatalogViewModel.Screen.ADD_CAR -> R.id.lab3_settings
+            CatalogViewModel.Screen.SETTINGS, CatalogViewModel.Screen.PROFILE, CatalogViewModel.Screen.BOOKINGS, CatalogViewModel.Screen.BOOKING_DETAILS, CatalogViewModel.Screen.ADD_CAR, CatalogViewModel.Screen.OWNER_ADDRESS, CatalogViewModel.Screen.OWNER_DETAILS, CatalogViewModel.Screen.OWNER_PHOTOS, CatalogViewModel.Screen.OWNER_SUCCESS -> R.id.lab3_settings
             CatalogViewModel.Screen.SAVED -> R.id.lab3_saved
             else -> R.id.lab3_home
         }
         if (b.bottomNavigation.selectedItemId != tab) b.bottomNavigation.selectedItemId = tab
         updatingNav = false
-        b.bottomNavigation.isVisible = screen !in listOf(CatalogViewModel.Screen.RENT, CatalogViewModel.Screen.SUCCESS, CatalogViewModel.Screen.BOOKINGS, CatalogViewModel.Screen.BOOKING_DETAILS)
+        b.bottomNavigation.isVisible = screen !in listOf(CatalogViewModel.Screen.RENT, CatalogViewModel.Screen.SUCCESS, CatalogViewModel.Screen.BOOKINGS, CatalogViewModel.Screen.BOOKING_DETAILS, CatalogViewModel.Screen.ADD_CAR, CatalogViewModel.Screen.OWNER_ADDRESS, CatalogViewModel.Screen.OWNER_DETAILS, CatalogViewModel.Screen.OWNER_PHOTOS, CatalogViewModel.Screen.OWNER_SUCCESS)
         b.bottomNavigation.menu.setGroupEnabled(0, !ui.busy || list)
         b.catalogProgress.isVisible = ui.busy
         b.catalogError.isVisible = ui.error != null
@@ -132,15 +175,13 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
             p.profileGender.text = when (user?.gender) { "male" -> "Мужской"; "female" -> "Женский"; else -> "Не указан" }
             p.profileGoogle.text = if (user?.provider == "google") user.email else "Не подключён"
             p.profileAvatar.isEnabled = user != null && !ui.busy
+            p.profileChangePhoto.isEnabled = p.profileAvatar.isEnabled
+            p.profileChangePhoto.text = if (user?.avatarPath.isNullOrBlank()) "Добавить фото" else if (!ui.busy && ui.avatar == null) "Фото недоступно · заменить" else "Изменить фото"
             p.profileLogout.isEnabled = !ui.busy
             showAvatar(p.profileAvatar, ui.avatar)
         }
         rentalViews?.render(ui)
-        destination?.let { d ->
-            d.destinationTitle.text = "Подключить свой автомобиль"
-            d.destinationCar.isVisible = false; d.destinationImage.isVisible = false
-            d.destinationMessage.text = "Экран следующей лабораторной работы."
-        }
+        ownerViews?.render(ui)
         if (ui.error == null) displayedError = null
         if (ui.error != null && ui.error != displayedError && dialog?.isShowing != true) {
             displayedError = ui.error
@@ -174,23 +215,38 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         s.settingsProfile.setOnClickListener { vm.profile() }
         s.settingsBookings.setOnClickListener { vm.bookings() }
         s.settingsAddCar.setOnClickListener { vm.addCar() }
-        listOf(s.settingsTheme, s.settingsNotifications, s.settingsHelp, s.settingsInvite).forEach { row ->
-            row.setOnClickListener { AlertDialog.Builder(requireContext()).setMessage("Этот пункт предусмотрен макетом. В ЛР №3 отдельная функциональность не требуется.").setPositiveButton("ОК", null).show() }
+        s.settingsTheme.setOnClickListener { themeDialog() }
+        s.settingsNotifications.setOnClickListener { notificationDialog() }
+        s.settingsHelp.setOnClickListener { AlertDialog.Builder(requireContext()).setTitle("Помощь").setMessage("Как арендовать автомобиль?\nОткройте каталог, выберите автомобиль и укажите даты аренды.\n\nКак отменить бронь?\nНастройки → Мои бронирования → Детали → Отменить.\n\nКак добавить автомобиль?\nНастройки → Подключить свой автомобиль. Заполните характеристики и загрузите фотографии.\n\nКак изменить фото профиля?\nОткройте профиль и нажмите на аватар или «Добавить фото».").setPositiveButton("Закрыть",null).show() }
+        s.settingsInvite.setOnClickListener {
+            val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT,"Попробуй DriveNext — учебное приложение для аренды автомобилей. Спроси меня, как получить приложение!") }
+            startActivity(Intent.createChooser(intent,"Пригласить друга"))
         }
+    }
+    private fun themeDialog() {
+        val modes = intArrayOf(AppCompatDelegate.MODE_NIGHT_NO,AppCompatDelegate.MODE_NIGHT_YES,AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        AlertDialog.Builder(requireContext()).setTitle("Тема приложения").setSingleChoiceItems(arrayOf("Светлая","Тёмная","Системная"),modes.indexOf(AppSettings.theme(requireContext()))) { d, index -> d.dismiss(); AppSettings.setTheme(requireContext(),modes[index]) }.setNegativeButton("Отмена",null).show()
+    }
+    private fun notificationDialog() {
+        val c = requireContext()
+        AlertDialog.Builder(c).setTitle("Уведомления").setMessage("Сейчас: ${if (AppSettings.notifications(c) && BookingReminders.permitted(c)) "включены" else "выключены"}.\n\nЛокальное напоминание примерно за час до начала аренды. Android может отложить его доставку.")
+            .setNegativeButton("Выключить") { _,_ -> AppSettings.setNotifications(c,false) }
+            .setPositiveButton("Включить") { _,_ ->
+                if (Build.VERSION.SDK_INT >= 33 && !BookingReminders.permitted(c)) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                else if (BookingReminders.permitted(c)) { AppSettings.setNotifications(c,true); vm.refreshReminders() }
+                else AlertDialog.Builder(c).setMessage("Разрешите уведомления DriveNext в настройках Android.").setPositiveButton("ОК",null).show()
+            }.setNeutralButton("Закрыть",null).show()
     }
     private fun buildProfile(b: FragmentHomeBinding) {
         val p = FragmentProfileBinding.inflate(layoutInflater, b.catalogContent, true)
         profile = p
         p.profileBack.setOnClickListener { vm.back() }
-        p.profileAvatar.setOnClickListener { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        val chooseAvatar = View.OnClickListener { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        p.profileAvatar.setOnClickListener(chooseAvatar)
+        p.profileChangePhoto.setOnClickListener(chooseAvatar)
         p.profileLogout.setOnClickListener {
             AlertDialog.Builder(requireContext()).setMessage("Выйти из профиля?")
                 .setNegativeButton("Отмена", null).setPositiveButton("Выйти") { _, _ -> vm.signOut() }.show()
-        }
-    }
-    private fun buildDestination(b: FragmentHomeBinding) {
-        destination = FragmentCatalogDestinationBinding.inflate(layoutInflater, b.catalogContent, true).also { d ->
-            d.destinationBack.setOnClickListener { vm.back() }
         }
     }
     private fun showAvatar(view: ImageView, bytes: ByteArray?) {
@@ -207,7 +263,7 @@ class HomeFragment : Fragment(R.layout.fragment_home) {
         dialog?.dismiss(); dialog = null
         rentalViews?.close(); rentalViews = null
         catalog?.carList?.adapter = null
-        catalog = null; settings = null; profile = null; destination = null; adapter = null
+        catalog = null; settings = null; profile = null; ownerViews = null; adapter = null
         binding = null; shown = null; renderedAvatar = null; displayedError = null
         super.onDestroyView()
     }

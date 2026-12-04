@@ -27,10 +27,12 @@ internal class RentalViews(private val inflater: LayoutInflater, private val par
     private var carAdapter: CarAdapter? = null
     private var bookingAdapter: BookingAdapter? = null
     private var syncing = false
+    private var detailPhotos: List<String> = emptyList()
+    private var photoIndex = 0
     init {
         when (screen) {
             CatalogViewModel.Screen.DETAILS -> details = FragmentCarDetailsBinding.inflate(inflater,parent,true).also { b ->
-                b.rentalBack.setOnClickListener { vm.back() }; b.favoriteButton.setOnClickListener { vm.toggleFavorite() }; b.rentButton.setOnClickListener { vm.rentSelected() }
+                b.rentalImage.setOnClickListener { if (detailPhotos.size > 1) { photoIndex = (photoIndex + 1) % detailPhotos.size; CarPhotoLoader.show(b.rentalImage, "photo:" + detailPhotos[photoIndex]); b.rentalImage.contentDescription = "Фото ${photoIndex+1} из ${detailPhotos.size}. Нажмите для следующего фото" } }; b.rentalBack.setOnClickListener { vm.back() }; b.favoriteButton.setOnClickListener { vm.toggleFavorite() }; b.rentButton.setOnClickListener { vm.rentSelected() }
             }
             CatalogViewModel.Screen.RENT -> rent = FragmentRentalBinding.inflate(inflater,parent,true).also { b ->
                 b.rentalBack.setOnClickListener { vm.back() }; b.continueRent.setOnClickListener { vm.submitRental() }
@@ -61,8 +63,8 @@ internal class RentalViews(private val inflater: LayoutInflater, private val par
             b.favoriteButton.setImageResource(if (ui.favorite) R.drawable.ic_lab4_heart_filled else R.drawable.ic_lab4_heart)
             b.favoriteButton.contentDescription = if (ui.favorite) "Удалить из избранного" else "Добавить в избранное"
             if (d != null) {
-                b.rentalImage.setImageResource(CarAdapter.image(d.car.imageKey)); b.carName.text = "${d.car.brand} ${d.car.model}"
-                b.carAddress.text = d.address; b.carDescription.text = d.description; b.carFeatures.text = "${d.car.transmission} · ${d.car.fuel}"; b.carDailyPrice.text = "${d.car.dailyPrice} ₽ / день"
+                if (detailPhotos != d.photos) { detailPhotos = d.photos; photoIndex = 0 }; CarPhotoLoader.show(b.rentalImage, detailPhotos.getOrNull(photoIndex)?.let { "photo:$it" } ?: d.car.imageKey); b.carName.text = "${d.car.brand} ${d.car.model}"
+                b.carAddress.text = d.address; b.carDescription.text = listOf(d.description, d.year?.let { "Год выпуска: $it" }.orEmpty(), d.mileage?.let { "Пробег: $it км" }.orEmpty()).filter { it.isNotBlank() }.joinToString("\n"); b.carFeatures.text = "${d.car.transmission} · ${d.car.fuel}" + if (detailPhotos.size > 1) " · Нажмите на фото для просмотра остальных" else ""; b.carDailyPrice.text = "${d.car.dailyPrice} ₽ / день"
             }
         }
         rent?.let { b ->
@@ -71,7 +73,7 @@ internal class RentalViews(private val inflater: LayoutInflater, private val par
             b.startDate.isEnabled = draft != null && !ui.busy; b.endDate.isEnabled = b.startDate.isEnabled
             b.driverName.isEnabled = b.startDate.isEnabled; b.driverLicense.isEnabled = b.startDate.isEnabled
             if (d != null && draft != null) {
-                b.rentalImage.setImageResource(CarAdapter.image(d.car.imageKey)); b.carName.text = "${d.car.brand} ${d.car.model}"; b.carDailyPrice.text = "${d.car.dailyPrice} ₽ / день"; b.carAddress.text = d.address
+                CarPhotoLoader.show(b.rentalImage, d.car.imageKey); b.carName.text = "${d.car.brand} ${d.car.model}"; b.carDailyPrice.text = "${d.car.dailyPrice} ₽ / день"; b.carAddress.text = d.address
                 b.startDate.text = formatRentalDate(draft.start); b.endDate.text = formatRentalDate(draft.end)
                 syncing = true
                 if (b.driverName.text.toString() != draft.driver) b.driverName.setText(draft.driver)
@@ -89,7 +91,7 @@ internal class RentalViews(private val inflater: LayoutInflater, private val par
         bookings?.let { b -> bookingAdapter?.submitList(ui.bookings); b.emptyBookings.isVisible = !ui.busy && ui.error == null && ui.bookings.isEmpty() }
         booking?.let { b ->
             val item = ui.booking ?: return@let
-            b.rentalTitle.text = "Бронирование №${item.id}"; b.rentalImage.setImageResource(CarAdapter.image(item.car.imageKey)); b.carName.text = "${item.car.brand} ${item.car.model}"; b.carDailyPrice.text = "${item.car.dailyPrice} ₽ / день"
+            b.rentalTitle.text = "Бронирование №${item.id}"; CarPhotoLoader.show(b.rentalImage, item.car.imageKey); b.carName.text = "${item.car.brand} ${item.car.model}"; b.carDailyPrice.text = "${item.car.dailyPrice} ₽ / день"
             b.bookingInfo.text = "Адрес: ${item.address}\n\nНачало: ${formatRentalDate(item.start)}\nОкончание: ${formatRentalDate(item.end)}\n\nФИО водителя: ${item.driver}\nВУ: ${item.license}\nСтатус: ${bookingStatus(item)}"
             b.rentCost.text = "Аренда: ${item.rent} ₽"; b.insuranceCost.text = "Страховка: ${item.insurance} ₽"; b.totalCost.text = "Общая сумма: ${item.total} ₽"; b.depositCost.text = "Возвращаемый депозит: ${item.deposit} ₽"
             b.cancelBooking.isVisible = item.active; b.cancelBooking.isEnabled = item.active && !ui.busy

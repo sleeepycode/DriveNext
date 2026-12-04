@@ -13,7 +13,7 @@ class RentalRemote {
     private fun car(row: JSONObject) = Car(row.getLong("id"), row.getString("brand"), row.getString("model"), row.getInt("daily_price"), row.getString("transmission"), row.getString("fuel"), row.getString("image_key"))
     suspend fun details(id: Long, token: String): CarDetails {
         val row = JSONArray(request("GET", "/rest/v1/cars?id=eq.$id&select=*", token)).getJSONObject(0)
-        return CarDetails(car(row), row.getString("address"), row.getString("description"), row.getInt("insurance_daily"), row.getInt("deposit"))
+        return CarDetails(car(row), row.getString("address"), row.getString("description"), row.getInt("insurance_daily"), row.getInt("deposit"), if (row.isNull("production_year")) null else row.optInt("production_year"), if (row.isNull("mileage")) null else row.optInt("mileage"), row.optJSONArray("photo_paths")?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty())
     }
     suspend fun driver(id: String, token: String): Pair<String, String> {
         val r = JSONArray(request("GET", "/rest/v1/profiles?id=eq.$id&select=last_name,first_name,middle_name,license_number", token)).getJSONObject(0)

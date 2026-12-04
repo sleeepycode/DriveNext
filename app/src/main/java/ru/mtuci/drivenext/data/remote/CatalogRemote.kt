@@ -42,6 +42,8 @@ class CatalogRemote {
             conn.connectTimeout = 15000
             conn.readTimeout = 25000
             conn.instanceFollowRedirects = false
+            conn.useCaches = false
+            conn.setRequestProperty("Cache-Control", "no-cache")
             conn.setRequestProperty("apikey", BuildConfig.SUPABASE_KEY)
             conn.setRequestProperty("Authorization", "Bearer $token")
             if (body != null) {
